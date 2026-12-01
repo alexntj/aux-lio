@@ -32,21 +32,6 @@ print_header() {
     echo -e "${GREEN}========================================${RESET}"
 }
 
-loading_animation() {
-    local pid=$1
-    local delay=0.1
-    local spinstr='⣾⣽⣻⢿⡿⣟⣯⣷'
-    echo -n "${YELLOW}  "
-    while [ "$(ps a | awk '{print $1}' | grep $pid)" ]; do
-        local temp=${spinstr#?}
-        printf "%c" "$spinstr"
-        local spinstr=$temp${spinstr%"$temp"}
-        sleep $delay
-        printf "\b"
-    done
-    echo -e "${RESET}"
-}
-
 # ==========================================
 # VERIFICAÇÃO DE DEPENDÊNCIAS (SILENCIOSO)
 # ==========================================
@@ -82,36 +67,37 @@ get_hwid() {
 
 setup_connection() {
     print_header "CONECTAR ADB"
-    echo -e "${YELLOW}Vá em Opções do Desenvolvedor > Depuração sem fio.${RESET}"
-    echo -e "${YELLOW}Copie o IP e a Porta mostrados na tela.${RESET}\n"
     
-    while true; do
-        read -p "Digite o IP e Porta (ex: 192.168.1.5:4321): " ip_port
-        
-        # Correção automática: troca ponto ou vírgula no final por dois pontos
-        ip_port=$(echo "$ip_port" | sed 's/[.,]$/:/')
-        
-        # Verifica se tem os dois pontos
-        if [[ "$ip_port" != *:* ]]; then
-            echo -e "${RED}[!] Formato inválido. Certifique-se de usar os dois pontos (:).${RESET}"
-            continue
-        fi
+    echo -e "${YELLOW}Como conectar:${RESET}"
+    echo -e "1. Vá em Opções do Desenvolvedor > Depuração sem fio."
+    echo -e "2. Toque em 'Parear dispositivo com código'."
+    echo -e "3. O celular vai mostrar um IP, uma porta e um código de 6 dígitos.\n"
+    
+    read -p "Digite o IP e Porta da tela de PAREAmento (ex: 192.168.1.5:4321): " pair_port
+    pair_port=$(echo "$pair_port" | sed 's/[.,]$/:/')
+    
+    read -p "Digite o código de 6 dígitos: " pair_code
+    
+    echo -e "\n${YELLOW}Pareando...${RESET}"
+    adb pair "$pair_port" "$pair_code"
+    sleep 2
+    
+    echo -e "\n${YELLOW}Agora olhe a tela inicial de 'Depuração sem fio' (onde NÃO tem o código).${RESET}"
+    read -p "Digite o IP e Porta que aparece lá (ex: 192.168.1.5:5555): " conn_port
+    conn_port=$(echo "$conn_port" | sed 's/[.,]$/:/')
+    
+    echo -e "\n${YELLOW}Conectando...${RESET}"
+    adb connect "$conn_port"
+    sleep 2
 
-        echo -e "\n${YELLOW}Conectando...${RESET}"
-        adb connect "$ip_port" >/dev/null 2>&1 &
-        loading_animation $!
-        sleep 1
-
-        if check_adb; then
-            echo -e "${GREEN}[✓] Conectado com sucesso!${RESET}"
-            sleep 2
-            break
-        else
-            echo -e "${RED}[X] Falha ao conectar. O IP/Porta estão corretos?${RESET}"
-            echo -e "${YELLOW}Tente novamente.${RESET}\n"
-            sleep 2
-        fi
-    done
+    if check_adb; then
+        echo -e "\n${GREEN}[✓] Conectado com sucesso!${RESET}"
+        sleep 2
+    else
+        echo -e "\n${RED}[X] Falha ao conectar. Verifique os dados e tente novamente.${RESET}"
+        sleep 3
+        exit 1
+    fi
 }
 
 # ==========================================
