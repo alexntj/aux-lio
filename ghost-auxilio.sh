@@ -1,310 +1,201 @@
 #!/bin/bash
 
-# Força o terminal a ler o teclado mesmo se rodar via curl
+# Força o terminal a ler o teclado
 exec < /dev/tty
 
-# ==========================================
-# CORES E ESTILOS
-# ==========================================
-GREEN='\033[1;32m'
-RED='\033[1;31m'
-CYAN='\033[1;36m'
+# Cores simples e compatíveis
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+CYAN='\033[0;36m'
 YELLOW='\033[1;33m'
 PURPLE='\033[1;35m'
-WHITE='\033[1;37m'
-DIM='\033[2m'
-RESET='\033[0m'
+NC='\033[0m'
 
 FF_PKG="com.dts.freefireth"
 FF_MAX_PKG="com.dts.freefiremax"
 API_URL="https://ghostcheats.de.deplexo.com/api/external-ap"
 
-# ==========================================
-# DESIGN E UI
-# ==========================================
-clear_screen() { clear; }
-
-print_header() {
-    local title="$1"
-    clear_screen
-    echo -e "${GREEN}========================================${RESET}"
-    echo -e "${WHITE}       GHOST AUXÍLIO - ${title}       ${RESET}"
-    echo -e "${GREEN}========================================${RESET}"
-}
-
-# ==========================================
-# VERIFICAÇÃO DE DEPENDÊNCIAS (SILENCIOSO)
-# ==========================================
 check_dependencies() {
-    clear_screen
-    echo -e "${CYAN}Iniciando Ghost Auxílio...${RESET}"
-    
-    local need_install=0
-    if ! command -v adb &> /dev/null; then need_install=1; fi
-    if ! command -v curl &> /dev/null; then need_install=1; fi
-    if ! command -v jq &> /dev/null; then need_install=1; fi
-
-    if [ "$need_install" -eq 1 ]; then
-        echo -e "${YELLOW}Abaixando dependências (aguarde)...${RESET}"
-        pkg update -y >/dev/null 2>&1
-        pkg install android-tools curl jq -y >/dev/null 2>&1
-    fi
+    clear
+    echo -e "${CYAN}[*] Verificando dependências...${NC}"
+    pkg update -y >/dev/null 2>&1
+    pkg install android-tools curl jq -y >/dev/null 2>&1
 }
 
-# ==========================================
-# FUNÇÕES DE SISTEMA
-# ==========================================
 check_adb() {
-    local devices=$(adb devices | grep -w "device" | wc -l)
-    if [ "$devices" -eq 0 ]; then return 1; fi
-    return 0
+    adb devices | grep -w "device" > /dev/null
+    return $?
 }
 
 get_hwid() {
-    local hwid=$(adb shell settings get secure android_id 2>/dev/null | tr -d '\r')
-    echo "$hwid"
+    adb shell settings get secure android_id 2>/dev/null | tr -d '\r'
 }
 
 setup_connection() {
-    print_header "CONECTAR ADB"
+    clear
+    echo -e "${CYAN}=== CONECTAR ADB VIA WI-FI ===${NC}"
+    echo -e "${YELLOW}1. Vá em Opções do Desenvolvedor > Depuração sem fio.${NC}"
+    echo -e "${YELLOW}2. Toque em 'Parear dispositivo com código'.${NC}"
+    echo -e "${YELLOW}3. Digite o IP, a Porta e o Código de 6 dígitos exatamente como aparecem na tela.${NC}\n"
     
-    echo -e "${YELLOW}Como conectar:${RESET}"
-    echo -e "1. Vá em Opções do Desenvolvedor > Depuração sem fio."
-    echo -e "2. Toque em 'Parear dispositivo com código'."
-    echo -e "3. O celular vai mostrar um IP, uma porta e um código de 6 dígitos.\n"
+    read -p "IP e Porta (ex: 192.168.0.10:4321): " pair_port
+    read -p "Código de 6 dígitos: " pair_code
     
-    read -p "Digite o IP e Porta da tela de PAREAmento (ex: 192.168.1.5:4321): " pair_port
-    pair_port=$(echo "$pair_port" | sed 's/[.,]$/:/')
-    
-    read -p "Digite o código de 6 dígitos: " pair_code
-    
-    echo -e "\n${YELLOW}Pareando...${RESET}"
+    echo -e "\n${CYAN}[*] Pareando...${NC}"
     adb pair "$pair_port" "$pair_code"
-    sleep 2
     
-    echo -e "\n${YELLOW}Agora olhe a tela inicial de 'Depuração sem fio' (onde NÃO tem o código).${RESET}"
-    read -p "Digite o IP e Porta que aparece lá (ex: 192.168.1.5:5555): " conn_port
-    conn_port=$(echo "$conn_port" | sed 's/[.,]$/:/')
+    echo -e "\n${CYAN}[*] Agora veja na tela de 'Depuração sem fio' (a tela anterior) o outro IP e Porta.${NC}"
+    read -p "IP e Porta para Conectar (ex: 192.168.0.10:5555): " conn_port
     
-    echo -e "\n${YELLOW}Conectando...${RESET}"
+    echo -e "\n${CYAN}[*] Conectando...${NC}"
     adb connect "$conn_port"
-    sleep 2
-
+    
+    sleep 1
     if check_adb; then
-        echo -e "\n${GREEN}[✓] Conectado com sucesso!${RESET}"
-        sleep 2
+        echo -e "${GREEN}[✓] Conectado com sucesso!${NC}"
+        sleep 1
     else
-        echo -e "\n${RED}[X] Falha ao conectar. Verifique os dados e tente novamente.${RESET}"
-        sleep 3
+        echo -e "${RED}[X] Falha na conexão.${NC}"
+        echo -e "Tente rodar 'adb connect $conn_port' manualmente no Termux para ver o erro exato."
         exit 1
     fi
 }
 
-# ==========================================
-# SISTEMA DE LOGIN
-# ==========================================
 do_login() {
-    print_header "LOGIN"
+    clear
+    echo -e "${CYAN}=== GHOST AUXÍLIO - LOGIN ===${NC}"
     
     local hwid=$(get_hwid)
     if [ -z "$hwid" ]; then
-        echo -e "${RED}[!] Não foi possível ler o HWID do dispositivo.${RESET}"
-        sleep 3
+        echo -e "${RED}[!] Erro ao ler HWID. Reinicie o ADB.${NC}"
+        sleep 2
         return 1
     fi
 
-    echo -e "Dispositivo: ${CYAN}$hwid${RESET}"
-    echo -e "${DIM}Digite '0' para voltar ao menu.${RESET}\n"
+    echo -e "Device ID: ${CYAN}$hwid${NC}\n"
     
     while true; do
-        read -p "Insira sua KEY: " user_key
-        if [ "$user_key" = "0" ]; then return 1; fi
+        read -p "Digite sua KEY: " user_key
         if [ -z "$user_key" ]; then continue; fi
 
-        echo -e "\n${YELLOW}Validando Key...${RESET}"
+        echo -e "\n${YELLOW}[*] Validando...${NC}"
 
-        local response=$(curl -s -X POST "$API_URL" \
+        response=$(curl -s -X POST "$API_URL" \
             -H "Content-Type: application/json" \
             -H "Accept: application/json" \
             -d "{\"key\": \"$user_key\", \"hwid\": \"$hwid\"}")
 
-        local is_valid=$(echo "$response" | jq -r '.valid // .success // false' 2>/dev/null)
-        local msg=$(echo "$response" | jq -r '.message // empty' 2>/dev/null)
-
+        is_valid=$(echo "$response" | jq -r '.valid // .success // false')
+        
         if [ "$is_valid" = "true" ]; then
-            echo -e "${GREEN}[✓] Autenticado com sucesso!${RESET}"
-            sleep 2
+            echo -e "${GREEN}[✓] Autenticado!${NC}"
+            sleep 1
             return 0
         else
-            echo -e "${RED}[X] Falha na autenticação.${RESET}"
-            if [ -n "$msg" ]; then echo -e "Msg: ${YELLOW}$msg${RESET}"; fi
-            echo ""
+            echo -e "${RED}[X] Key inválida ou expirada.${NC}"
+            echo -e "Resposta do servidor: $response"
+            sleep 2
         fi
     done
 }
 
-# ==========================================
-# SISTEMA BYPASS (REMOVE TWEAKS)
-# ==========================================
-do_bypass() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "BYPASS / RESTAURAR"
-    echo -e "${YELLOW}[*] Removendo otimizações...${RESET}"
-    
-    adb shell wm density reset >/dev/null 2>&1
-    adb shell settings put global window_animation_scale 1.0 >/dev/null 2>&1
-    adb shell settings put global transition_animation_scale 1.0 >/dev/null 2>&1
-    adb shell settings put global animator_duration_scale 1.0 >/dev/null 2>&1
-    adb shell settings put system pointer_speed 0 >/dev/null 2>&1
-    adb shell settings put secure long_press_timeout 500 >/dev/null 2>&1
-    adb shell pm trim-caches 999999999 >/dev/null 2>&1
-    
-    echo -e "${GREEN}[✓] Sistema restaurado com sucesso.${RESET}"
-    sleep 3
-}
-
-# ==========================================
-# FUNÇÕES DE OTIMIZAÇÃO
-# ==========================================
-get_installed_ff() {
-    local pkgs=$(adb shell pm list packages)
-    if echo "$pkgs" | grep -q "com.dts.freefiremax"; then echo "max"
-    elif echo "$pkgs" | grep -q "com.dts.freefireth"; then echo "normal"
-    else echo "none"; fi
-}
-
 do_auxilio() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "AUXÍLIO"
-    echo -e "${YELLOW}[*] Calibrando toque e DPI...${RESET}"
+    clear; echo -e "${CYAN}[*] Aplicando Auxílio...${NC}"
     adb shell settings put system pointer_speed 7
     adb shell settings put secure long_press_timeout 400
     adb shell wm density 420
-    echo -e "${GREEN}[✓] Calibração aplicada.${RESET}"
-    sleep 2
+    echo -e "${GREEN}[✓] Calibração de toque e DPI aplicada.${NC}"; sleep 2
 }
 
 do_precision() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "PRECISION"
-    echo -e "${YELLOW}[*] Otimizando Input e Game Mode...${RESET}"
+    clear; echo -e "${CYAN}[*] Otimizando Input...${NC}"
     adb shell settings put global window_animation_scale 0.5
     adb shell settings put global transition_animation_scale 0.5
     adb shell settings put global animator_duration_scale 0.5
     adb shell device_config put game_overlay "$FF_PKG" mode=2,fps=90
     adb shell device_config put game_overlay "$FF_MAX_PKG" mode=2,fps=90
-    echo -e "${GREEN}[✓] Precisão e Input otimizados.${RESET}"
-    sleep 2
+    echo -e "${GREEN}[✓] Precisão aplicada.${NC}"; sleep 2
 }
 
 do_hs_legit() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "HS LEGIT"
-    echo -e "${YELLOW}[*] Aplicando HS Legit...${RESET}"
-    local game=$(get_installed_ff)
-    if [ "$game" = "max" ]; then adb shell cmd package compile -m speed -f $FF_MAX_PKG
-    elif [ "$game" = "normal" ]; then adb shell cmd package compile -m speed -f $FF_PKG; fi
+    clear; echo -e "${CYAN}[*] Aplicando HS Legit (Fechando jogo)...${NC}"
+    pkgs=$(adb shell pm list packages)
+    if echo "$pkgs" | grep -q "$FF_MAX_PKG"; then adb shell cmd package compile -m speed -f $FF_MAX_PKG
+    else adb shell cmd package compile -m speed -f $FF_PKG; fi
     adb shell am force-stop $FF_PKG
     adb shell am force-stop $FF_MAX_PKG
-    echo -e "${GREEN}[✓] HS Legit aplicado.${RESET}"
-    sleep 2
+    echo -e "${GREEN}[✓] HS Legit aplicado.${NC}"; sleep 2
 }
 
 do_otimizacao() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "OTIMIZAÇÃO"
-    echo -e "${YELLOW}[*] Rodando Otimização Profunda...${RESET}"
-    local game=$(get_installed_ff)
-    if [ "$game" = "max" ]; then adb shell cmd package compile -m speed -f $FF_MAX_PKG
+    clear; echo -e "${CYAN}[*] Otimizando Sistema...${NC}"
+    pkgs=$(adb shell pm list packages)
+    if echo "$pkgs" | grep -q "$FF_MAX_PKG"; then adb shell cmd package compile -m speed -f $FF_MAX_PKG
     else adb shell cmd package compile -m speed -f $FF_PKG; fi
     adb shell pm trim-caches 999999999
     adb shell sync
-    echo -e "${GREEN}[✓] Otimização concluída.${RESET}"
-    sleep 2
+    echo -e "${GREEN}[✓] Otimização concluída.${NC}"; sleep 2
 }
 
 do_reduzir_lag() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "REDUZIR LAG"
-    echo -e "${YELLOW}[*] Limpando memória...${RESET}"
+    clear; echo -e "${CYAN}[*] Reduzindo Lag...${NC}"
     adb shell am kill-all
     adb shell pm trim-caches 999999999
     adb shell settings put system screen_off_timeout 600000
-    echo -e "${GREEN}[✓] Lag reduzido.${RESET}"
-    sleep 2
+    echo -e "${GREEN}[✓] Lag reduzido.${NC}"; sleep 2
 }
 
 do_ant_lag_vtt() {
-    if ! check_adb; then echo -e "${RED}[!] ADB Desconectado.${RESET}"; sleep 2; return; fi
-    print_header "ANT LAG VTT"
-    echo -e "${DIM}CTRL+C para parar.${RESET}\n"
-    local cmds=(
-        "pm trim-caches 100000000"
-        "settings put global window_animation_scale 0.0"
-        "settings put global transition_animation_scale 0.0"
-        "settings put global animator_duration_scale 0.0"
-        "logcat -c"
-        "sync"
-        "dumpsys batterystats --reset"
-        "am kill-all"
-        "settings put system pointer_speed 7"
-    )
-    trap "echo -e '\n${RED}[!] Ant Lag VTT finalizado.${RESET}'; return" INT
+    clear; echo -e "${CYAN}=== ANT LAG VTT (CTRL+C para parar) ===${NC}"
     while true; do
-        local idx=$((RANDOM % ${#cmds[@]}))
-        local cmd="${cmds[$idx]}"
-        local out=$(adb shell $cmd 2>/dev/null)
-        echo -e "${CYAN}[$(date +"%H:%M:%S")]${RESET} ${WHITE}VTT:${RESET} $cmd"
+        adb shell pm trim-caches 100000000
+        adb shell logcat -c
+        adb shell sync
+        adb shell am kill-all
+        echo -e "${GREEN}[✓] VTT Tick: Limpou cache e memória.${NC}"
         sleep $((RANDOM % 3 + 2))
     done
 }
 
-# ==========================================
-# LOOP PRINCIPAL
-# ==========================================
+do_bypass() {
+    clear; echo -e "${CYAN}[*] Removendo tweaks...${NC}"
+    adb shell wm density reset
+    adb shell settings put global window_animation_scale 1.0
+    adb shell settings put global transition_animation_scale 1.0
+    adb shell settings put global animator_duration_scale 1.0
+    adb shell settings put system pointer_speed 0
+    adb shell settings put secure long_press_timeout 500
+    echo -e "${GREEN}[✓] Sistema restaurado.${NC}"; sleep 2
+}
 
+# --- MAIN ---
 check_dependencies
 
-# Fluxo inteligente de ADB
 if ! check_adb; then
     setup_connection
-    if ! check_adb; then
-        echo -e "\n${RED}[!] Não foi possível conectar. Saindo...${RESET}"
-        sleep 3
-        exit 1
-    fi
 fi
 
-# Tela de Login
 if ! do_login; then
     exit 0
 fi
 
-# Menu Principal
 while true; do
-    print_header "MENU"
-    
-    if check_adb; then echo -e "Status ADB: ${GREEN}CONECTADO${RESET}"
-    else echo -e "Status ADB: ${RED}DESCONECTADO${RESET}"; fi
+    clear
+    echo -e "${CYAN}========================================${NC}"
+    echo -e "${CYAN}          GHOST AUXÍLIO - MENU          ${NC}"
+    echo -e "${CYAN}========================================${NC}"
+    echo -e "1) Auxílio"
+    echo -e "2) Precision"
+    echo -e "3) HS Legit"
+    echo -e "4) Otimização Geral"
+    echo -e "5) Reduzir Lag"
+    echo -e "6) Ant Lag VTT"
+    echo -e "7) Bypass (Restaurar)"
+    echo -e "0) Sair"
+    echo -e "${CYAN}========================================${NC}"
+    read -p "Escolha: " opt
 
-    local jogo=$(get_installed_ff 2>/dev/null)
-    if [ "$jogo" = "max" ]; then echo -e "Jogo: ${YELLOW}FREE FIRE MAX${RESET}"
-    elif [ "$jogo" = "normal" ]; then echo -e "Jogo: ${YELLOW}FREE FIRE NORMAL${RESET}"
-    else echo -e "Jogo: ${RED}Nenhum FF instalado${RESET}"; fi
-
-    echo -e "${GREEN}========================================${RESET}"
-    echo -e "1) ${CYAN}Auxílio${RESET}"
-    echo -e "2) ${CYAN}Precision${RESET}"
-    echo -e "3) ${CYAN}HS Legit${RESET}"
-    echo -e "4) ${CYAN}Otimização Geral${RESET}"
-    echo -e "5) ${CYAN}Reduzir Lag${RESET}"
-    echo -e "6) ${CYAN}Ant Lag VTT${RESET}"
-    echo -e "7) ${PURPLE}Bypass${RESET} (Restaurar Sistema)"
-    echo -e "0) ${RED}Sair${RESET}"
-    echo -e "${GREEN}========================================${RESET}"
-    read -p "Opção: " menu_opt
-    
-    case $menu_opt in
+    case $opt in
         1) do_auxilio ;;
         2) do_precision ;;
         3) do_hs_legit ;;
@@ -313,6 +204,6 @@ while true; do
         6) do_ant_lag_vtt ;;
         7) do_bypass ;;
         0) exit 0 ;;
-        *) echo -e "${RED}[!] Opção inválida.${RESET}"; sleep 1 ;;
+        *) echo -e "${RED}Inválido.${NC}"; sleep 1 ;;
     esac
 done
